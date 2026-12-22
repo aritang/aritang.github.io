@@ -1,0 +1,312 @@
+/* Sleepingbot: floating chat that follows the reader across pages.
+   Modes live on .sb[data-mode]: closed (just the moon), window, full.
+   Only transform/opacity animate on open/close; window <-> full eases the box. */
+
+.sb {
+    --sb-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --sb-user: linear-gradient(135deg, #a8c8ff 0%, #c4b5fd 100%);
+    --sb-bot: linear-gradient(135deg, #fdc9e0 0%, #ffe9ef 100%);
+    --sb-ink: #2d3748;
+}
+
+[data-theme="dark"] .sb {
+    --sb-user: linear-gradient(135deg, #0c2044 0%, #033a99 100%);
+    --sb-bot: linear-gradient(135deg, #67354b 0%, #503965 100%);
+    --sb-ink: #fff;
+}
+
+.top-link {
+    bottom: 88px;
+}
+
+.sb-launch {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 1000;
+    width: 52px;
+    height: 52px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: var(--sb-user);
+    color: var(--sb-ink);
+    box-shadow: 0 6px 20px rgba(80, 90, 200, 0.3);
+    cursor: pointer;
+    transition: transform 0.25s var(--sb-ease), opacity 0.2s ease;
+}
+
+.sb-launch:hover {
+    transform: scale(1.06);
+}
+
+.sb:not([data-mode="closed"]) .sb-launch {
+    transform: scale(0.6);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.sb svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.sb-launch svg {
+    width: 22px;
+    height: 22px;
+}
+
+.sb-panel {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 1001;
+    width: 380px;
+    height: min(560px, calc(100dvh - 40px));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--entry);
+    color: var(--primary);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.18);
+    transform-origin: bottom right;
+    transition:
+        width 0.34s var(--sb-ease), height 0.34s var(--sb-ease),
+        right 0.34s var(--sb-ease), bottom 0.34s var(--sb-ease),
+        border-radius 0.34s var(--sb-ease),
+        transform 0.26s var(--sb-ease), opacity 0.2s ease, visibility 0s;
+}
+
+.sb[data-mode="closed"] .sb-panel {
+    opacity: 0;
+    transform: translateY(16px) scale(0.94);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.2s ease, opacity 0.18s ease, visibility 0s 0.2s;
+}
+
+.sb[data-mode="full"] .sb-panel {
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+}
+
+html.sb-lock {
+    overflow: hidden;
+}
+
+.sb-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 10px 10px 10px 16px;
+    border-bottom: 1px solid var(--border);
+}
+
+.sb-name {
+    flex: 1;
+    font-family: 'Dancing Script', cursive;
+    font-size: 1.35rem;
+    line-height: 1;
+}
+
+.sb-head button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--secondary);
+    cursor: pointer;
+}
+
+.sb-head button:hover {
+    background: var(--border);
+    color: var(--primary);
+}
+
+.sb .sb-shrink,
+.sb[data-mode="full"] .sb-grow {
+    display: none;
+}
+
+.sb[data-mode="full"] .sb-shrink {
+    display: block;
+}
+
+.sb-log {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 16px;
+}
+
+.sb-log:empty::before {
+    content: "ask me anything about the blog. i'll follow you from page to page.";
+    margin: auto;
+    max-width: 240px;
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--secondary);
+}
+
+.sb[data-mode="full"] .sb-log,
+.sb[data-mode="full"] .sb-form {
+    padding-inline: max(16px, calc((100% - 760px) / 2));
+}
+
+.sb-msg {
+    max-width: 85%;
+    padding: 0.6rem 0.9rem;
+    border-radius: 1rem;
+    font-size: 0.92rem;
+    line-height: 1.5;
+    color: var(--sb-ink);
+    overflow-wrap: anywhere;
+}
+
+.sb-msg.user {
+    align-self: flex-end;
+    background: var(--sb-user);
+}
+
+.sb-msg.bot {
+    align-self: flex-start;
+    background: var(--sb-bot);
+}
+
+.sb-msg p {
+    margin: 0;
+    white-space: pre-line;
+}
+
+.sb-msg p + p {
+    margin-top: 0.45em;
+}
+
+.sb-msg a {
+    color: inherit;
+    text-decoration: underline;
+}
+
+.sb-dots {
+    display: flex;
+    gap: 5px;
+    padding: 4px 0;
+}
+
+.sb-dots i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.4;
+    animation: sb-bounce 1.2s infinite;
+}
+
+.sb-dots i:nth-child(2) { animation-delay: 0.2s; }
+.sb-dots i:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes sb-bounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+    30% { transform: translateY(-4px); opacity: 1; }
+}
+
+.sb-form {
+    display: flex;
+    gap: 8px;
+    padding: 12px 16px 16px;
+}
+
+.sb-form input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.55rem 0.9rem;
+    border: 1px solid var(--tertiary);
+    border-radius: 1rem;
+    background: var(--theme);
+    color: var(--primary);
+    font: inherit;
+    font-size: 0.92rem;
+    outline: none;
+}
+
+.sb-form input:focus {
+    border-color: #8f9cf0;
+}
+
+.sb-form button {
+    padding: 0.55rem 1rem;
+    border: 0;
+    border-radius: 1rem;
+    background: var(--sb-user);
+    color: var(--sb-ink);
+    font: inherit;
+    font-size: 0.92rem;
+    cursor: pointer;
+}
+
+.sb-form button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+/* restoring state on page load should not animate */
+.sb-still,
+.sb-still * {
+    transition: none !important;
+}
+
+@media (max-width: 600px) {
+    .sb-panel {
+        right: 10px;
+        bottom: 10px;
+        width: calc(100vw - 20px);
+        height: min(70dvh, calc(100dvh - 20px));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sb-panel,
+    .sb-launch {
+        transition: none;
+    }
+}
+
+/* homepage card that opens the floating window */
+.sb-card .entry-content p {
+    margin: 0;
+}
+
+.sb-card-btn {
+    margin-top: 12px;
+    padding: 0.5rem 1.1rem;
+    border: 0;
+    border-radius: 1rem;
+    background: var(--sb-user, linear-gradient(135deg, #a8c8ff 0%, #c4b5fd 100%));
+    color: #2d3748;
+    font: inherit;
+    font-size: 0.92rem;
+    cursor: pointer;
+}
+
+[data-theme="dark"] .sb-card-btn {
+    background: linear-gradient(135deg, #0c2044 0%, #033a99 100%);
+    color: #fff;
+}

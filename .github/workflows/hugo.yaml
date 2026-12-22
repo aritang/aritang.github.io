@@ -98,3 +98,21 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+  # Tell Sleepingbot the site changed. The call carries no data: the bot just
+  # re-downloads the public index.json. Skipped until the repository secret
+  # SLEEPINGBOT_REFRESH_SECRET is set (same value as REFRESH_SECRET on Railway).
+  notify-sleepingbot:
+    runs-on: ubuntu-latest
+    needs: deploy
+    permissions: {}
+    env:
+      SECRET: ${{ secrets.SLEEPINGBOT_REFRESH_SECRET }}
+    steps:
+      - name: Refresh Sleepingbot's index
+        if: env.SECRET != ''
+        run: |
+          sleep 15
+          curl -fsS --retry 3 --retry-delay 20 --retry-all-errors -X POST \
+            -H "Authorization: Bearer $SECRET" \
+            https://aritanggithubio-production.up.railway.app/refresh
