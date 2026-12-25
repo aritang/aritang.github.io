@@ -1,7 +1,7 @@
 ---
 title: "Sandboxing Claude Code System-Wide on macOS"
-date: 2026-12-20T12:00:00-05:00
-draft: true
+date: 2026-12-17T12:00:00-05:00
+draft: false
 ---
 
 Suppose I keep two papers in separate folders under `~/research`. Each has a file called `main.tex`. I want Claude Code to edit the first paper without asking me to approve each change. I also want to keep it from reading the second.
