@@ -63,11 +63,51 @@
 
   const scrollDown = () => { log.scrollTop = log.scrollHeight; };
 
+  // Only the resident and open chats listen. No polling or persistent tab IDs.
+  const resident = document.querySelector("main > .home-info ~ .post-entry > canvas");
+  let cats, replyTimer;
+  function leave() {
+    clearTimeout(replyTimer);
+    root.classList.remove("sb-cat");
+    if (resident) cats?.postMessage("left");
+    cats?.close();
+    cats = null;
+  }
+  function syncCat() {
+    if (!resident && state.mode === "closed") return leave();
+    if (cats) return;
+    try { cats = new BroadcastChannel("tchaikovsky.home"); }
+    catch { root.classList.toggle("sb-cat", !resident); return; }
+
+    if (resident) {
+      cats.onmessage = e => { if (e.data === "check") cats.postMessage("home"); };
+      cats.postMessage("home");
+      return;
+    }
+    function check() {
+      clearTimeout(replyTimer);
+      cats.postMessage("check");
+      // Keep the rim empty while other tabs reply, including after a homepage closes.
+      replyTimer = setTimeout(() => root.classList.add("sb-cat"), 160);
+    }
+    cats.onmessage = e => {
+      if (e.data === "left") return check();
+      if (e.data === "home") {
+        clearTimeout(replyTimer);
+        root.classList.remove("sb-cat");
+      }
+    };
+    check();
+  }
+  addEventListener("pagehide", leave);
+  addEventListener("pageshow", syncCat);
+
   function setMode(mode, focus) {
     root.classList.toggle("sb-woke", root.dataset.mode === "closed" && mode !== "closed"); // eyes open on a real open, not on restore
     nextMode = null;
     state.mode = mode;
     root.dataset.mode = mode;
+    syncCat();
     document.documentElement.classList.toggle("sb-lock", mode === "full");
     save();
     if (mode !== "closed") {
@@ -213,6 +253,7 @@
     const vw = innerWidth, vh = innerHeight, g = state.geo;
     const w = clamp(g.w, MIN_W, vw - 2 * M), h = clamp(g.h, MIN_H, vh - 2 * M);
     state.geo = { w, h, r: clamp(g.r, M, vw - w - M), b: clamp(g.b, M, vh - h - M) };
+    root.classList.toggle("sb-at-top", !small.matches && vh - state.geo.b - h < 60);
     for (const k in state.geo) root.style.setProperty("--sb-" + k, state.geo[k] + "px");
   };
   let drag = null, dragged = false;

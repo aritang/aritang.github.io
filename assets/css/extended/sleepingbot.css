@@ -401,3 +401,44 @@ html.sb-lock {
     font-size: 0.92rem;
     cursor: pointer;
 }
+
+/* Tchaikovsky sits on the window rim, or on the header rule in tight spaces. */
+.sb .sb-name {
+    order: -1;
+}
+
+.sb.sb-cat .sb-head::before {
+    content: "";
+    align-self: flex-end;
+    width: 48px;
+    aspect-ratio: 22 / 19;
+    margin: 0 auto -13px 0;
+    pointer-events: none;
+    background: url("/tchaikovsky/rest.png") center / 100% auto no-repeat;
+}
+
+@media (min-height: 650px), (max-width: 600px) and (min-height: 260px) {
+    .sb.sb-cat[data-mode="window"]:not(.sb-at-top) .sb-panel {
+        overflow: visible;
+    }
+
+    .sb.sb-cat[data-mode="window"]:not(.sb-at-top) .sb-head::before {
+        position: absolute;
+        bottom: calc(100% - 4px);
+        left: calc(50% - 35px);
+        width: 70px;
+        margin: 0;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .sb.sb-cat .sb-head::before {
+        background-image: url("/tchaikovsky/sway.png");
+        animation: sb-tail 14s steps(59) infinite;
+    }
+}
+
+@keyframes sb-tail {
+    0%, 54% { background-position: center top; }
+    75%, 100% { background-position: center bottom; }
+}

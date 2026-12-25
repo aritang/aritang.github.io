@@ -18,3 +18,9 @@
 {{ if or .Params.math .Site.Params.math }}
 {{ partial "math.html" . }}
 {{ end }}
+
+{{- /* Keep this out of PaperMod's shared footer cache. */}}
+{{- $catPost := and (eq .Section "posts") (eq .Params.tchaikovsky true) }}
+{{- if and .IsPage .File (or $catPost (eq .File.Path "about.md")) }}
+<script src="{{ "tchaikovsky/visit.js" | relURL }}" defer></script>
+{{- end }}
