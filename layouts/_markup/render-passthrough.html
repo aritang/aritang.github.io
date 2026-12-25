@@ -1,0 +1,14 @@
+{{- /* Math that Goldmark's passthrough found ($…$ and $$…$$), re-emitted with
+       KaTeX's unambiguous delimiters, so a plain "$" in text is never math. */ -}}
+{{- if eq .Type "block" -}}
+\[{{ .Inner }}\]
+{{- else -}}
+{{- /* "$\texttt{f($x$)}$" nests dollars, which the passthrough splits into two
+       pieces with unbalanced braces. Re-join them around the inner "$". */ -}}
+{{- $b := replaceRE `\\[{}]` "" .Inner -}}
+{{- $depth := sub (strings.Count "{" $b) (strings.Count "}" $b) -}}
+{{- if gt $depth 0 -}}\({{ .Inner }}$
+{{- else if lt $depth 0 -}}${{ .Inner }}\)
+{{- else -}}\({{ .Inner }}\)
+{{- end -}}
+{{- end -}}

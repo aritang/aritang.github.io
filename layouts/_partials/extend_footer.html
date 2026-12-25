@@ -1,5 +1,5 @@
-{{- /* Sleepingbot floats on every page; its own page opens it full screen. */ -}}
+{{- /* Sleepingbot floats on every page. */ -}}
 {{- with resources.Get "js/sleepingbot.js" }}
 {{- $js := . | minify | fingerprint }}
-<script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer{{ if eq $.Layout "sleepingbot" }} data-open="full"{{ end }}></script>
+<script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>
 {{- end }}

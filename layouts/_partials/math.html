@@ -9,7 +9,8 @@
           // • auto-render specific keys, e.g.:
           delimiters: [
               {left: '$$', right: '$$', display: true},
-              {left: '$', right: '$', display: false},
+              // no single-$ rule: Markdown math arrives as \( \) via the passthrough
+              // render hook, so a "$" in text stays a dollar sign
               {left: '\\(', right: '\\)', display: false},
               {left: '\\[', right: '\\]', display: true}
           ],

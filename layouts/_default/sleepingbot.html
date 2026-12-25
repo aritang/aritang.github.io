@@ -1,9 +1,9 @@
 {{- define "main" }}
-{{- /* The chat itself is the floating Sleepingbot (assets/js/sleepingbot.js),
-       which opens full screen on this page. Shrink it to see this page. */}}
+{{- /* The chat itself is the floating Sleepingbot (assets/js/sleepingbot.js);
+       the button opens it full screen. */}}
 <div class="sleepingbot-page">
   <header class="sb-header">
-    <h1><span class="sb-title">Sleepingbot</span></h1>
+    <h1 class="sb-heading"><span class="sb-page-logo" aria-hidden="true"><svg viewBox="0 9.7 32 16"><path fill-rule="evenodd" d="M1.2 24.3H30.8V23.1H28V12.3a1.2 1.2 0 0 0-1.2-1.2H5.2a1.2 1.2 0 0 0-1.2 1.2V23.1H1.2zM9.925 16.375h2.55a.725 .725 0 0 1 0 1.45h-2.55a.725 .725 0 0 1 0-1.45zM19.525 16.375h2.55a.725 .725 0 0 1 0 1.45h-2.55a.725 .725 0 0 1 0-1.45z"/></svg></span><span class="sb-title">Sleepingbot</span></h1>
     <p class="sb-subtitle">ask me anything about the blog</p>
   </header>
   <button type="button" class="sb-card-btn" data-sb-open="full">open sleepingbot</button>
@@ -12,13 +12,18 @@
     <a href="/posts/sleepingbot">v1</a>,
     <a href="/posts/sleepingbotfix">bug fix</a>,
     <a href="/posts/sleepingbot_technical">how it works</a>,
-    <a href="/posts/sleepingbot_page">this page</a>
+    <a href="/posts/sleepingbot_page">this page</a>,
+    <a href="/posts/sleepingbot_3">3.0</a>
   </p>
+  <p class="sb-footer">the logo is a half rest music sign.</p>
 </div>
 
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600&display=swap');
-.sleepingbot-page { padding: 20vh 1rem 2rem; text-align: center; }
+.sleepingbot-page { padding: 16vh 1rem 2rem; text-align: center; }
+.sb-heading { display: flex; justify-content: center; align-items: center; gap: 0.7rem; }
+.sb-page-logo { display: flex; color: var(--primary); }
+.sb-page-logo svg { width: 64px; height: 32px; fill: currentColor; }
 .sb-title { font-family: 'Dancing Script', cursive; font-size: 2.8rem; }
 .sb-subtitle { color: var(--secondary); font-size: 0.95rem; margin: 0.25rem 0 1.5rem; }
 .sb-disclaimer, .sb-footer { color: var(--secondary); font-size: 0.8rem; margin-top: 1.5rem; }

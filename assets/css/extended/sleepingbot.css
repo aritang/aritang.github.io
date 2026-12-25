@@ -1,18 +1,23 @@
 /* Sleepingbot: floating chat that follows the reader across pages.
-   Modes live on .sb[data-mode]: closed (just the moon), window, full.
+   Modes live on .sb[data-mode]: closed (just the sleeping bot), window, full.
    Only transform/opacity animate on open/close; window <-> full eases the box. */
 
-.sb {
-    --sb-ease: cubic-bezier(0.22, 1, 0.36, 1);
-    --sb-user: linear-gradient(135deg, #a8c8ff 0%, #c4b5fd 100%);
+/* palette on the page root, shared by the widget and the /sleepingbot page */
+:root {
+    /* sky to lavender, blended through OKLCH so the middle stays clear instead of greying */
+    --sb-user: linear-gradient(135deg, #9dd6f5, #a1cffc 25%, #aac7ff 50%, #b6bfff 75%, #c4b5fd);
     --sb-bot: linear-gradient(135deg, #fdc9e0 0%, #ffe9ef 100%);
     --sb-ink: #2d3748;
 }
 
-[data-theme="dark"] .sb {
-    --sb-user: linear-gradient(135deg, #0c2044 0%, #033a99 100%);
+[data-theme="dark"] {
+    --sb-user: linear-gradient(135deg, #121d36 0%, #3a3c6c 100%);
     --sb-bot: linear-gradient(135deg, #67354b 0%, #503965 100%);
     --sb-ink: #fff;
+}
+
+.sb {
+    --sb-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .top-link {
@@ -57,18 +62,48 @@
     stroke-linejoin: round;
 }
 
-.sb-launch svg {
-    width: 22px;
-    height: 22px;
+.sb .sb-logo {
+    fill: currentColor;
+    stroke: none;
+}
+
+/* the awake bot's eyes: open from sleepy slits, then blink now and then */
+.sb .sb-eye {
+    fill: var(--entry);
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: sb-blink 7s ease-in-out 3s infinite;
+}
+
+.sb-woke .sb-eye {
+    animation: sb-wake 0.45s var(--sb-ease) 0.15s both, sb-blink 7s ease-in-out 3s infinite;
+}
+
+.sb[data-mode="closed"] .sb-eye {
+    animation: none;
+}
+
+@keyframes sb-wake {
+    from { transform: scale(1.19, 0.42); }
+}
+
+@keyframes sb-blink {
+    0%, 95%, 100% { transform: none; }
+    97.5% { transform: scaleY(0.15); }
+}
+
+.sb-launch .sb-logo {
+    width: 34px;
+    height: 34px;
 }
 
 .sb-panel {
     position: fixed;
-    right: 20px;
-    bottom: 20px;
+    right: var(--sb-r, 20px);
+    bottom: var(--sb-b, 20px);
     z-index: 1001;
-    width: 380px;
-    height: min(560px, calc(100dvh - 40px));
+    width: var(--sb-w, 380px);
+    height: var(--sb-h, min(560px, calc(100dvh - 40px)));
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -115,10 +150,52 @@ html.sb-lock {
 }
 
 .sb-name {
-    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: auto;
+    color: inherit;
+    text-decoration: none;
     font-family: 'Dancing Script', cursive;
     font-size: 1.35rem;
     line-height: 1;
+}
+
+/* window mode: drag by the header, resize from the corners */
+.sb[data-mode="window"] .sb-head {
+    cursor: grab;
+    touch-action: none;
+}
+
+.sb-grip {
+    position: absolute;
+    z-index: 2;
+    width: 12px;
+    height: 12px;
+    touch-action: none;
+}
+
+.sb-grip[data-edge="nw"] { top: 0; left: 0; cursor: nwse-resize; }
+.sb-grip[data-edge="ne"] { top: 0; right: 0; cursor: nesw-resize; }
+.sb-grip[data-edge="sw"] { bottom: 0; left: 0; cursor: nesw-resize; }
+.sb-grip[data-edge="se"] { bottom: 0; right: 0; cursor: nwse-resize; }
+
+.sb:not([data-mode="window"]) .sb-grip {
+    display: none;
+}
+
+.sb-drag {
+    user-select: none;
+}
+
+.sb-drag .sb-panel {
+    transition: none;
+}
+
+.sb-name .sb-logo {
+    flex: none;
+    width: 30px;
+    height: 30px;
 }
 
 .sb-head button {
@@ -158,7 +235,7 @@ html.sb-lock {
 }
 
 .sb-log:empty::before {
-    content: "ask me anything about the blog. i'll follow you from page to page.";
+    content: "ask me anything about the blog.";
     margin: auto;
     max-width: 240px;
     text-align: center;
@@ -230,6 +307,7 @@ html.sb-lock {
 
 .sb-form {
     display: flex;
+    align-items: center;
     gap: 8px;
     padding: 12px 16px 16px;
 }
@@ -252,14 +330,22 @@ html.sb-lock {
 }
 
 .sb-form button {
-    padding: 0.55rem 1rem;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
     border: 0;
-    border-radius: 1rem;
+    border-radius: 50%;
     background: var(--sb-user);
     color: var(--sb-ink);
-    font: inherit;
-    font-size: 0.92rem;
     cursor: pointer;
+    transition: transform 0.2s var(--sb-ease);
+}
+
+.sb-form button:hover:not(:disabled) {
+    transform: scale(1.06);
 }
 
 .sb-form button:disabled {
@@ -274,6 +360,15 @@ html.sb-lock {
 }
 
 @media (max-width: 600px) {
+    .sb-grip {
+        display: none;
+    }
+
+    .sb[data-mode="window"] .sb-head {
+        cursor: auto;
+        touch-action: auto;
+    }
+
     .sb-panel {
         right: 10px;
         bottom: 10px;
@@ -287,26 +382,22 @@ html.sb-lock {
     .sb-launch {
         transition: none;
     }
+
+    .sb .sb-eye,
+    .sb-woke .sb-eye {
+        animation: none;
+    }
 }
 
-/* homepage card that opens the floating window */
-.sb-card .entry-content p {
-    margin: 0;
-}
-
+/* button on the /sleepingbot page that opens the floating window */
 .sb-card-btn {
     margin-top: 12px;
     padding: 0.5rem 1.1rem;
     border: 0;
     border-radius: 1rem;
-    background: var(--sb-user, linear-gradient(135deg, #a8c8ff 0%, #c4b5fd 100%));
-    color: #2d3748;
+    background: var(--sb-user);
+    color: var(--sb-ink);
     font: inherit;
     font-size: 0.92rem;
     cursor: pointer;
-}
-
-[data-theme="dark"] .sb-card-btn {
-    background: linear-gradient(135deg, #0c2044 0%, #033a99 100%);
-    color: #fff;
 }

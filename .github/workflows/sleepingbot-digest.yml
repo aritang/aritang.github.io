@@ -1,0 +1,34 @@
+# Once a day, ask Sleepingbot to email the questions it was asked and its
+# answers. The server keeps them in memory until this calls /digest.
+name: Sleepingbot digest
+
+on:
+  schedule:
+    - cron: "30 14 * * *"   # 9:30 a.m. Eastern (10:30 in summer); GitHub may run it a little late
+  workflow_dispatch:        # "Run workflow" button for a digest on demand
+
+permissions: {}
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    env:
+      SECRET: ${{ secrets.SLEEPINGBOT_DIGEST_SECRET }}
+    steps:
+      - name: Ask Sleepingbot for the digest
+        run: |
+          if [ -z "$SECRET" ]; then
+            echo "::error title=No digest sent::Add the SLEEPINGBOT_DIGEST_SECRET repository secret (same value as DIGEST_SECRET on Railway)."
+            exit 1
+          fi
+          out=$(curl -sS --retry 3 --retry-delay 30 --retry-all-errors -X POST \
+            -H "Authorization: Bearer $SECRET" \
+            -w '\n%{http_code}' \
+            https://aritanggithubio-production.up.railway.app/digest)
+          code=$(echo "$out" | tail -n1); body=$(echo "$out" | sed '$d')
+          echo "$body"
+          if [ "$code" != 200 ]; then
+            echo "::error title=Digest failed (HTTP $code)::$body"
+            exit 1
+          fi
+          echo "::notice title=Digest sent::$(echo "$body" | jq -r .message)"

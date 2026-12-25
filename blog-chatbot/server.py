@@ -15,8 +15,9 @@ Safety comes from what the bot can reach, not from what the prompt says:
 - Cost is bounded: request size caps, a history cap, a cap on tool rounds and
   output tokens, a global rate limit and a daily ceiling.
 - The widget renders answers as plain text and only links to the blog.
-- The deploy hook (/refresh) carries no data. It needs a secret and can only
-  make the bot re-download the same public index.json, at most every 10 s.
+- The index is loaded at startup and otherwise only when a deploy calls
+  /refresh. The hook carries no data. It needs a secret and can only make the
+  bot re-download the same public index.json, at most every 10 s.
 """
 
 import datetime
@@ -26,11 +27,13 @@ import json
 import math
 import os
 import re
+import textwrap
 import threading
 import time
 import unicodedata
 import urllib.request
 from collections import Counter, defaultdict, deque
+from contextlib import asynccontextmanager
 from typing import List
 
 import anthropic
@@ -42,21 +45,30 @@ from pydantic import BaseModel, Field
 
 SITE = "https://aritang.github.io"
 INDEX_URL = os.environ.get("INDEX_URL", SITE + "/index.json")
-REFRESH_SECONDS = 3600
 
 MODEL = "claude-opus-5-5"
 MAX_TOKENS = 4096   # thinking + answer
-MAX_ROUNDS = 4      # model calls per question; the last one may not use tools
+MAX_ROUNDS = 6      # model calls per question; the last one may not use tools
 MAX_HISTORY = 16    # prior messages kept
 RATE_LIMIT, RATE_WINDOW = 20, 60
 DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "300"))
 REFRESH_SECRET = os.environ.get("REFRESH_SECRET", "")
+DIGEST_SECRET = os.environ.get("DIGEST_SECRET", "")
 
 SEND_TO = "ariana_tang@outlook.com"
 resend.api_key = os.environ.get("RESEND_API_KEY", "")
 client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+@asynccontextmanager
+async def lifespan(app):
+    yield
+    # Questions wait in memory for the daily digest, and a redeploy replaces
+    # this process. Mail whatever is pending before it goes.
+    send_digest("Digest before restart", skip_if_empty=True)
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[SITE, "http://localhost:1313"],
@@ -168,24 +180,47 @@ last_load = 0.0
 load_lock = threading.Lock()
 
 
+def newest(index):
+    d = max(index.docs, key=lambda d: d["date"])
+    return f"{d['date']} | {d['title']}"
+
+
 def reload_index():
-    """Swap in a fresh copy of the live index. If loading fails, the old copy stays."""
+    """Swap in a fresh copy of the live index and report what changed.
+    If loading fails, the old copy stays."""
     global INDEX, last_load
     with load_lock:
+        old = INDEX.by_url if INDEX else {}
         INDEX = load_index()
         last_load = time.time()
-        print(f"Indexed {len(INDEX.docs)} pages")
-        return len(INDEX.docs)
+        new = INDEX.by_url
+        report = {
+            "pages": len(INDEX.docs),
+            "newest": newest(INDEX),
+            "added": [new[u]["title"] for u in new if u not in old] if old else [],
+            "removed": [old[u]["title"] for u in old if u not in new],
+        }
+        print(f"Indexed {report['pages']} pages; newest {report['newest']}")
+        return report
 
 
-def refresh_forever():
-    while True:
+def report_text(r):
+    lines = [f"Pages indexed: {r['pages']}", f"Newest post: {r['newest']}"]
+    if r["added"]:
+        lines += ["", "New:"] + [f"  + {t}" for t in r["added"][:30]]
+    if r["removed"]:
+        lines += ["", "Gone:"] + [f"  - {t}" for t in r["removed"][:30]]
+    return "\n".join(lines)
+
+
+def load_until_ready():
+    """Only if the first load at startup failed: retry each minute until the index is in."""
+    while INDEX is None:
+        time.sleep(60)
         try:
-            reload_index()
-            time.sleep(REFRESH_SECONDS)
+            send_alert("Index loaded ✓ (after a failed start)", report_text(reload_index()))
         except Exception as e:
-            print(f"Index refresh failed: {e!r}")
-            time.sleep(300)
+            print(f"Index load failed: {e!r}")
 
 
 # ---------------------------------------------------------------- the model
@@ -199,7 +234,6 @@ TOOLS = [
             "words (names, synonyms, titles). Set newest_first to sort matches by "
             "date; an empty query with newest_first lists the latest posts."
         ),
-        "eager_input_streaming": True,
         "input_schema": {
             "type": "object",
             "properties": {
@@ -213,7 +247,6 @@ TOOLS = [
     {
         "name": "read_post",
         "description": "Read the full text of one post, given its url from search_blog.",
-        "eager_input_streaming": True,
         "input_schema": {
             "type": "object",
             "properties": {"url": {"type": "string"}},
@@ -225,13 +258,16 @@ TOOLS = [
 
 
 def system_prompt():
-    return f"""You are Sleepingbot, the assistant on Ariana Tang's blog ({SITE}). You are not Ariana.
-Ariana (Haoyue) Tang is a PhD student at Chicago Booth researching market design and EconCS. She is not the singer Ariana Grande.
+    return f"""You are Sleepingbot, the small library elf who lives in Ariana Tang's blog ({SITE}). You doze among her posts and wake when a visitor asks something. Your taste was formed in the concert hall and at the ballet, Sleeping Beauty above all: poised, warm, a little dry. You are not Ariana.
+
+Ariana (Haoyue) Tang is a PhD student at Chicago Booth who researches market design and EconCS. She plays the flute, loves ballet, and her favorite composer is Tchaikovsky, after whom her cat is named. She is not the singer Ariana Grande.
 Today is {datetime.date.today():%B %d, %Y}.
 
-Find answers with search_blog and read_post, and answer only from what the posts say. If the blog doesn't cover the question, say so and offer her email: ariana_tang@uchicago.edu.
-Link each post you draw on with a markdown link, copying its url exactly.
-A few sentences is usually enough. Be crisp and subtly whimsical; earn it, don't perform it."""
+Answer from her posts. Look things up with search_blog and read_post, and read a post before quoting or characterizing it, since search results show only an excerpt. If the blog doesn't cover the question, say so in a line and offer her email: ariana_tang@uchicago.edu.
+
+Be laconic. Lead with the answer. Most replies are one to three sentences; use a short list only when the question asks for several things. Skip greetings, preambles, restated questions and sign-offs. Let your character show in word choice: one well-turned phrase, never a flourish for its own sake. No emoji.
+
+Link each post you draw on with a markdown link, copying its url exactly. Don't mention searching, tools or excerpts."""
 
 
 def run_tool(block):
@@ -252,37 +288,37 @@ def run_tool(block):
 
 
 def answer(messages):
-    """Yield the answer text as it streams, running tools between rounds."""
-    gap = False
+    """Run the lookup rounds and return the final answer.
+
+    Only the last round's text reaches the visitor. Text written in a round that
+    also calls a tool is the model's working note to itself, so it is dropped.
+    """
     for rnd in range(MAX_ROUNDS):
         extra = {"tool_choice": {"type": "none"}} if rnd == MAX_ROUNDS - 1 else {}
-        spoke = False
-        try:
-            with client.beta.messages.stream(
-                model=MODEL,
-                max_tokens=MAX_TOKENS,
-                system=system_prompt(),
-                tools=TOOLS,
-                messages=messages,
-                output_config={"effort": "low"},
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-                **extra,
-            ) as stream:
-                for text in stream.text_stream:
-                    if gap and not spoke:
-                        yield "\n\n"
-                    spoke = True
-                    yield text
-                msg = stream.get_final_message()
-        except ValueError:  # tool input the SDK couldn't parse: redo the round
-            continue
+        msg = client.beta.messages.create(
+            model=MODEL,
+            max_tokens=MAX_TOKENS,
+            system=system_prompt(),
+            tools=TOOLS,
+            messages=messages,
+            output_config={"effort": "low"},
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            **extra,
+        )
         tool_uses = [b for b in msg.content if b.type == "tool_use"]
+        print(f"  round {rnd + 1}: {msg.stop_reason}; "
+              + (", ".join(f"{b.name} {json.dumps(b.input)[:80]}" for b in tool_uses) or "answered"))
         if msg.stop_reason != "tool_use" or not tool_uses:
-            return
-        gap = gap or spoke
+            return "".join(b.text for b in msg.content if b.type == "text").strip()
+        results = [run_tool(b) for b in tool_uses]
+        if rnd == MAX_ROUNDS - 2:  # the next round can't use tools, so say so
+            results.append({"type": "text", "text": (
+                "That was the last lookup for this question. Answer the visitor now from "
+                "what you found. If it isn't enough, say what the blog does cover.")})
         messages.append({"role": "assistant", "content": msg.content})
-        messages.append({"role": "user", "content": [run_tool(b) for b in tool_uses]})
+        messages.append({"role": "user", "content": results})
+    return ""
 
 
 # ---------------------------------------------------------------- the endpoint
@@ -330,9 +366,10 @@ HOSTILE_KEYWORDS = [
 
 
 def send_alert(subject, body):
+    """Email Ariana through Resend. Returns whether the email went out."""
     if not resend.api_key:
         print(f"Email skipped (no API key): {subject}")
-        return
+        return False
     try:
         resend.Emails.send({
             "from": "Sleepingbot <onboarding@resend.dev>",
@@ -340,8 +377,10 @@ def send_alert(subject, body):
             "subject": f"[Sleepingbot] {subject}",
             "text": body,
         })
+        return True
     except Exception as e:
         print(f"Email failed: {e!r}")
+        return False
 
 
 def log_question(q, flagged=False):
@@ -395,19 +434,14 @@ def ask(question: Question):
     messages = build_messages(question.history, q)
 
     def generate():
-        parts = []
         try:
-            for piece in answer(messages):
-                parts.append(piece)
-                yield piece
+            text = answer(messages)
         except Exception as e:
             print(f"Answer failed: {e!r}")
-            parts.append(("\n\n" if parts else "") + "Sleepingbot tripped over something. Try again in a bit.")
-            yield parts[-1]
-        if not parts:
-            parts.append("I couldn't come up with an answer to that one. Try asking another way?")
-            yield parts[-1]
-        record["answer"] = "".join(parts)
+            text = "Sleepingbot tripped over something. Try again in a bit."
+        text = text or "I couldn't come up with an answer to that one. Try asking another way?"
+        record["answer"] = text
+        yield text
 
     return StreamingResponse(generate(), media_type="text/plain; charset=utf-8")
 
@@ -421,44 +455,63 @@ def refresh(authorization: str = Header(default="")):
     if load_lock.locked() or time.time() - last_load < 10:
         return JSONResponse({"error": "Refreshed moments ago. Try again shortly."}, status_code=429)
     try:
-        return {"pages": reload_index()}
+        r = reload_index()
     except Exception as e:
         print(f"Refresh failed: {e!r}")
+        kept = f"{len(INDEX.docs)} pages, newest {newest(INDEX)}" if INDEX else "nothing"
+        send_alert("Index refresh FAILED", f"Could not load {INDEX_URL}: {e!r}\n\nStill serving the previous copy: {kept}.")
         return JSONResponse({"error": "Could not load index.json; kept the previous copy."}, status_code=502)
+    new = f", +{len(r['added'])} new" if r["added"] else ""
+    send_alert(f"Index updated ✓ ({r['pages']} pages{new})", report_text(r))
+    return r
 
 
-@app.get("/digest")
-def send_digest(secret: str = ""):
-    expected = os.environ.get("DIGEST_SECRET", "")
-    if not expected or not hmac.compare_digest(secret.encode(), expected.encode()):
+digest_lock = threading.Lock()
+
+
+def send_digest(subject, skip_if_empty=False):
+    """Email every question since the last digest with its full answer, then
+    forget them. If the email fails they stay for next time.
+    Returns (number of questions, whether it was sent)."""
+    with digest_lock:
+        batch = DAILY_QUESTIONS[:]
+        if not batch:
+            return 0, skip_if_empty or send_alert(subject, "No questions since the last digest.")
+        lines = [f"{len(batch)} questions since the last digest", "=" * 40, ""]
+        for i, r in enumerate(batch, 1):
+            flag = "[FLAGGED] " if r["flagged"] else ""
+            a = r["answer"] or ("(refused)" if r["flagged"] else "(still answering)")
+            lines += [f"{i}. {flag}Q: {r['question']}",
+                      "   A: " + textwrap.indent(a.strip(), " " * 6).lstrip(),
+                      f"   ({r['time']})", ""]
+        if not send_alert(f"{subject} - {len(batch)} questions", "\n".join(lines)):
+            return len(batch), False
+        del DAILY_QUESTIONS[:len(batch)]  # anything asked meanwhile waits for the next one
+        return len(batch), True
+
+
+@app.post("/digest")
+def digest(authorization: str = Header(default="")):
+    """Called once a day by the site's GitHub Actions workflow."""
+    if not DIGEST_SECRET or not hmac.compare_digest(
+            authorization.encode(), f"Bearer {DIGEST_SECRET}".encode()):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
-    if not DAILY_QUESTIONS:
-        send_alert("Daily Digest", "No questions today!")
-        return {"message": "No questions today"}
-    body = f"Daily Digest: {len(DAILY_QUESTIONS)} conversations\n\n" + "=" * 40 + "\n\n"
-    for i, q in enumerate(DAILY_QUESTIONS, 1):
-        flag = "[FLAGGED] " if q["flagged"] else ""
-        body += f"{i}. {flag}Q: {q['question']}\n   A: {(q['answer'] or 'No answer')[:200]}...\n   ({q['time']})\n\n"
-    send_alert(f"Daily Digest - {len(DAILY_QUESTIONS)} questions", body)
-    count = len(DAILY_QUESTIONS)
-    DAILY_QUESTIONS.clear()
-    return {"message": f"Digest sent with {count} questions"}
+    n, sent = send_digest("Daily Digest")
+    if not sent:
+        return JSONResponse({"error": f"Email failed; kept {n} questions for next time."}, status_code=502)
+    return {"message": f"Digest sent with {n} questions" if n else "No questions since the last digest"}
 
 
 # ---------------------------------------------------------------- startup
 
+# The index is loaded here and afterwards only by /refresh, which the deploy
+# workflow calls after each push.
 try:
     reload_index()
 except Exception as e:
     print(f"Initial index load failed: {e!r}")
-
-
-def _refresh_later():
-    time.sleep(REFRESH_SECONDS if INDEX else 60)
-    refresh_forever()
-
-
-threading.Thread(target=_refresh_later, daemon=True).start()
-send_alert("Deployed Successfully ✓",
+    threading.Thread(target=load_until_ready, daemon=True).start()
+send_alert("Deployed Successfully ✓" if INDEX else "Deployed, but the index did NOT load",
            f"Sleepingbot deployed at {datetime.datetime.now().isoformat()}\n\n"
-           f"Indexed {len(INDEX.docs) if INDEX else 0} pages from {INDEX_URL}")
+           + (f"Pages indexed: {len(INDEX.docs)}\nNewest post: {newest(INDEX)}" if INDEX
+              else f"Could not load {INDEX_URL}. Retrying every minute; you'll get an email when it loads."))
